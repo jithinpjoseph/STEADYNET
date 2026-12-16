@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SteadyNet – Radial Network Scanner</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#02060d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SteadyNet">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#02060d;--p:#0a1626;--line:#12384f;--cy:#22d3ee;--ok:#34f5a0;--wa:#ffb020;--bad:#ff3d5a;--mu:#6b8ba3;--tx:#d6f3ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 50% 0%,#07213a 0%,var(--bg) 60%);color:var(--tx);font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:16px;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));max-width:520px;margin-inline:auto;min-height:100vh}
+h1{font-size:15px;letter-spacing:.35em;margin:4px 0 10px;text-align:center;color:var(--cy);text-shadow:0 0 12px var(--cy);font-weight:600}
+h2{font-size:11px;letter-spacing:.25em;color:var(--cy);margin:0 0 10px;text-transform:uppercase;font-weight:600}
+.panel{background:linear-gradient(160deg,rgba(10,22,38,.9),rgba(4,12,22,.9));border:1px solid var(--line);border-radius:6px;padding:14px;margin-bottom:12px;position:relative;box-shadow:0 0 18px rgba(34,211,238,.07) inset}
+.panel::before,.panel::after{content:"";position:absolute;width:10px;height:10px;border:2px solid var(--cy)}
+.panel::before{top:-1px;left:-1px;border-right:0;border-bottom:0}.panel::after{bottom:-1px;right:-1px;border-left:0;border-top:0}
+.radar{position:relative;width:100%;aspect-ratio:1;max-width:400px;margin:0 auto}
+canvas{width:100%;height:100%;display:block}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;text-align:center}
+.stats div{border:1px solid var(--line);padding:8px 4px;border-radius:4px;background:rgba(34,211,238,.04)}
+.stats b{display:block;font-size:20px;color:var(--cy);text-shadow:0 0 8px rgba(34,211,238,.5)}
+.stats span{color:var(--mu);font-size:10px;letter-spacing:.15em}
+#info{color:var(--mu);font-size:11px;text-align:center;margin-top:10px;letter-spacing:.08em}
+input{width:100%;background:#050e19;color:var(--tx);border:1px solid var(--line);border-radius:4px;padding:11px;font:inherit;margin-bottom:8px;outline:none}
+input:focus{border-color:var(--cy);box-shadow:0 0 10px rgba(34,211,238,.3)}
+button{background:transparent;color:var(--cy);border:1px solid var(--cy);border-radius:4px;padding:10px 14px;font:inherit;letter-spacing:.12em;text-transform:uppercase;font-size:12px;margin:0 6px 6px 0;box-shadow:0 0 10px rgba(34,211,238,.25)}
+button:active{background:rgba(34,211,238,.2)}
+button.on{background:var(--cy);color:#02101a}
+.spot{display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
+.bar{grid-column:1/3;height:4px;background:#0b2234;border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;box-shadow:0 0 8px currentColor}
+.meta{color:var(--mu);font-size:11px}
+.log{max-height:110px;overflow:auto;font-size:12px;color:var(--mu)}
+.log div{padding:3px 0;border-bottom:1px dashed var(--line)}
+ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}li{margin-bottom:5px}b.h{color:var(--tx)}
+#prog{color:var(--wa);font-size:12px;min-height:16px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<h1>◉ STEADYNET // SCAN</h1>
+
+<div class="panel">
+  <h2>Signal radar</h2>
+  <div class="radar"><canvas id="cv" width="800" height="800"></canvas></div>
+  <div class="stats">
+    <div><b id="avg">--</b><span>LATENCY ms</span></div>
+    <div><b id="jit">--</b><span>JITTER ms</span></div>
+    <div><b id="loss">--</b><span>LOSS %</span></div>
+  </div>
+  <div class="stats" style="grid-template-columns:repeat(2,1fr)">
+    <div><b id="dl">--</b><span>DOWNLOAD Mbps</span></div>
+    <div><b id="ul">--</b><span>UPLOAD Mbps</span></div>
+  </div>
+  <div style="text-align:center;margin-top:10px"><button id="spd" style="margin:0">Run speed test</button></div>
+  <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Uses about 5 MB of data per test.</div>
+  <div id="info"></div>
+</div>
+
+<div class="panel">
+  <h2>Room sector scan</h2>
+  <input id="label" placeholder="Sector name (e.g. Window corner)">
+  <button id="scan">Run 15s scan</button><button id="clr">Clear</button>
+  <div id="prog"></div>
+  <div id="spots"></div>
+</div>
+
+<div class="panel">
+  <h2>Keep-alive link</h2>
+  <div class="meta" style="margin-bottom:8px">Sends rapid micro-pings and holds the screen awake so the link doesn't idle.</div>
+  <button id="ka">Keep-alive: OFF</button>
+</div>
+
+<div class="panel">
+  <h2>Dropout log</h2>
+  <div class="log" id="log"><div>No dropouts recorded.</div></div>
+</div>
+
+<div class="panel">
+  <h2>Real fixes</h2>
+  <ul>
+    <li>Enable <b class="h">Wi-Fi Calling</b> and use Wi-Fi instead of mobile data.</li>
+    <li>Use the sector scan: higher and nearer a window usually wins.</li>
+    <li>Keep away from metal, microwaves and thick cases.</li>
+    <li>Airplane mode for 10 s re-registers to the tower; try 4G-only mode.</li>
+    <li>Weak everywhere indoors? Use a signal booster, Wi-Fi extender or carrier femtocell.</li>
+  </ul>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const PING_URL='https://www.gstatic.com/generate_204';
+const INTERVAL=1200, ROT=8000, FADE=16000;
+let samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
+try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
+
+async function ping(){
+  const t=performance.now(),ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),4000);
+  try{await fetch(PING_URL+'?t='+Date.now(),{mode:'no-cors',cache:'no-store',signal:ctl.signal});clearTimeout(to);return Math.round(performance.now()-t)}
+  catch(e){clearTimeout(to);return null}
+}
+function stats(arr){
+  const ok=arr.filter(x=>x!==null);
+  const loss=arr.length?100*(arr.length-ok.length)/arr.length:0;
+  const avg=ok.length?ok.reduce((a,b)=>a+b,0)/ok.length:0;
+  let j=0;for(let i=1;i<ok.length;i++)j+=Math.abs(ok[i]-ok[i-1]);
+  j=ok.length>1?j/(ok.length-1):0;
+  const score=ok.length?Math.max(0,Math.round(100-loss*3-Math.min(avg/10,40)-Math.min(j/5,25))):0;
+  return{avg:Math.round(avg),jit:Math.round(j),loss:Math.round(loss),score};
+}
+const col=s=>s>=75?'#34f5a0':s>=45?'#ffb020':'#ff3d5a';
+const label=s=>s>=75?'STABLE':s>=45?'UNSTABLE':'POOR';
+
+/* radar */
+const cv=$('cv'),g=cv.getContext('2d'),W=800,C=W/2,R=340;
+function frame(now){
+  g.clearRect(0,0,W,W);
+  const ang=((now%ROT)/ROT)*Math.PI*2-Math.PI/2;
+  // rings
+  g.lineWidth=2;g.strokeStyle='rgba(34,211,238,.18)';
+  [.25,.5,.75,1].forEach(k=>{g.beginPath();g.arc(C,C,R*k,0,7);g.stroke()});
+  g.lineWidth=1;g.strokeStyle='rgba(34,211,238,.12)';
+  for(let i=0;i<12;i++){const a=i*Math.PI/6;g.beginPath();g.moveTo(C,C);g.lineTo(C+Math.cos(a)*R,C+Math.sin(a)*R);g.stroke()}
+  // ticks
+  g.strokeStyle='rgba(34,211,238,.5)';
+  for(let i=0;i<72;i++){const a=i*Math.PI/36,l=i%6?8:16;g.beginPath();g.moveTo(C+Math.cos(a)*(R+10),C+Math.sin(a)*(R+10));g.lineTo(C+Math.cos(a)*(R+10+l),C+Math.sin(a)*(R+10+l));g.stroke()}
+  // ring labels
+  g.fillStyle='rgba(107,139,163,.9)';g.font='18px monospace';
+  [['100',.25],['250',.5],['500',.75],['1s',1]].forEach(([t,k])=>g.fillText(t,C+4,C-R*k+18));
+  // sweep
+  const sw=g.createConicGradient(ang-Math.PI*0.6,C,C);
+  sw.addColorStop(0,'rgba(34,211,238,0)');sw.addColorStop(.17,'rgba(34,211,238,.32)');sw.addColorStop(.1701,'rgba(34,211,238,0)');
+  g.fillStyle=sw;g.beginPath();g.arc(C,C,R,0,7);g.fill();
+  g.strokeStyle='#22d3ee';g.lineWidth=3;g.shadowColor='#22d3ee';g.shadowBlur=14;
+  g.beginPath();g.moveTo(C,C);g.lineTo(C+Math.cos(ang)*R,C+Math.sin(ang)*R);g.stroke();g.shadowBlur=0;
+  // score arc
+  g.lineWidth=10;g.lineCap='round';g.strokeStyle='rgba(34,211,238,.1)';
+  g.beginPath();g.arc(C,C,R+48,0,7);g.stroke();
+  g.strokeStyle=col(cur.score);g.shadowColor=col(cur.score);g.shadowBlur=16;
+  g.beginPath();g.arc(C,C,R+48,-Math.PI/2,-Math.PI/2+Math.PI*2*cur.score/100);g.stroke();g.shadowBlur=0;
+  // blips
+  blips=blips.filter(b=>now-b.t<FADE);
+  blips.forEach(b=>{
+    const al=1-(now-b.t)/FADE;
+    const r=b.v===null?R:R*Math.min(Math.log10(1+b.v)/Math.log10(1001),1);
+    const x=C+Math.cos(b.a)*r,y=C+Math.sin(b.a)*r;
+    const c=b.v===null?'#ff3d5a':b.v<150?'#34f5a0':b.v<400?'#ffb020':'#ff3d5a';
+    g.globalAlpha=al;g.fillStyle=c;g.shadowColor=c;g.shadowBlur=18;
+    if(b.v===null){g.font='bold 34px monospace';g.fillText('✕',x-12,y+12)}
+    else{g.beginPath();g.arc(x,y,9+4*al,0,7);g.fill()}
+    g.shadowBlur=0;g.globalAlpha=1;
+  });
+  // center
+  g.fillStyle='rgba(2,6,13,.85)';g.beginPath();g.arc(C,C,92,0,7);g.fill();
+  g.strokeStyle=col(cur.score);g.lineWidth=2;g.beginPath();g.arc(C,C,92,0,7);g.stroke();
+  g.textAlign='center';g.fillStyle=col(cur.score);g.shadowColor=col(cur.score);g.shadowBlur=14;
+  g.font='bold 64px monospace';g.fillText(samples.length?cur.score:'--',C,C+16);
+  g.shadowBlur=0;g.font='18px monospace';g.fillStyle='#6b8ba3';g.fillText(samples.length?label(cur.score):'LINKING',C,C+48);
+  g.textAlign='left';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
+function render(){
+  cur=stats(samples.slice(-25));
+  $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
+  const n=navigator.connection;
+  $('info').textContent=n?`LINK ${(n.effectiveType||'?').toUpperCase()} · ↓ ${n.downlink||'?'} Mbps · RTT ${n.rtt||'?'} ms`:'LINK DATA UNSUPPORTED IN THIS BROWSER';
+}
+async function tick(){
+  const r=await ping(),now=performance.now();
+  samples.push(r);if(samples.length>300)samples.shift();
+  blips.push({v:r,t:now,a:((now%ROT)/ROT)*Math.PI*2-Math.PI/2});
+  if(scanning)scanning.push(r);
+  if(r===null&&lastUp){lastUp=false;downSince=Date.now()}
+  if(r!==null&&!lastUp){lastUp=true;logDrop('Dropout lasted '+Math.round((Date.now()-downSince)/1000)+' s')}
+  render();
+}
+setInterval(tick,INTERVAL);tick();
+addEventListener('offline',()=>logDrop('Device reports OFFLINE'));
+addEventListener('online',()=>logDrop('Link restored'));
+
+function saveSpots(){try{localStorage.setItem('sn_spots',JSON.stringify(spots))}catch(e){}}
+function showSpots(){
+  const s=[...spots].sort((a,b)=>b.score-a.score);
+  $('spots').innerHTML=s.map((x,i)=>`<div class="spot"><span>${i===0?'◆ ':'◇ '}${x.name.replace(/</g,'&lt;')}</span><span style="color:${col(x.score)}">${x.score}/100</span><div class="bar"><i style="width:${x.score}%;background:${col(x.score)};color:${col(x.score)}"></i></div><span class="meta">${x.avg} ms · ${x.jit} jitter · ${x.loss}% loss</span></div>`).join('');
+}
+$('scan').onclick=()=>{
+  if(scanning)return;
+  const name=$('label').value.trim()||('Sector '+(spots.length+1));
+  scanning=[];let left=15;
+  $('prog').textContent='SCANNING… '+left+' s — hold still';
+  const iv=setInterval(()=>{left--;$('prog').textContent='SCANNING… '+left+' s — hold still'},1000);
+  setTimeout(()=>{
+    clearInterval(iv);const s=stats(scanning);scanning=null;
+    spots.push({name,...s});saveSpots();showSpots();
+    $('prog').textContent='SCAN COMPLETE — move to the next sector';$('label').value='';
+  },15000);
+};
+$('clr').onclick=()=>{spots=[];saveSpots();showSpots()};
+showSpots();
+
+$('ka').onclick=async()=>{
+  keep=!keep;$('ka').textContent='Keep-alive: '+(keep?'ON':'OFF');$('ka').classList.toggle('on',keep);
+  if(keep){
+    try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}
+    kaiv=setInterval(ping,800);
+  }else{clearInterval(kaiv);try{wake&&wake.release()}catch(e){}wake=null}
+};
+
+/* speed test (Cloudflare public test endpoints) */
+let testing=false;
+async function testDown(){
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
+  const t0=performance.now();let got=0;
+  try{
+    const res=await fetch('https://speed.cloudflare.com/__down?bytes=4000000&t='+Date.now(),{cache:'no-store',signal:ctl.signal});
+    const rd=res.body.getReader();
+    for(;;){const{done,value}=await rd.read();if(done)break;got+=value.length;
+      $('dl').textContent=(got*8/((performance.now()-t0)/1000)/1e6).toFixed(1)}
+    clearTimeout(to);
+    return got*8/((performance.now()-t0)/1000)/1e6;
+  }catch(e){clearTimeout(to);return null}
+}
+async function testUp(){
+  const size=1000000,buf=new Uint8Array(size);
+  for(let i=0;i<size;i+=65536)crypto.getRandomValues(buf.subarray(i,Math.min(i+65536,size)));
+  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
+  const t0=performance.now();
+  try{
+    await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:buf,cache:'no-store',signal:ctl.signal});
+    clearTimeout(to);
+    return size*8/((performance.now()-t0)/1000)/1e6;
+  }catch(e){clearTimeout(to);return null}
+}
+$('spd').onclick=async()=>{
+  if(testing)return;testing=true;$('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
+  $('spdmsg').textContent='Measuring download…';
+  const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);
+  $('spdmsg').textContent='Measuring upload…';
+  const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);
+  $('spdmsg').textContent=(d===null||u===null)?'Test failed. Link may be too weak or blocked.':'Done at '+new Date().toLocaleTimeString();
+  $('spd').textContent='Run speed test';testing=false;
+};
+if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
