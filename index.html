@@ -39,6 +39,11 @@ button.on{background:var(--cy);color:#02101a}
 .log{max-height:110px;overflow:auto;font-size:12px;color:var(--mu)}
 .log div{padding:3px 0;border-bottom:1px dashed var(--line)}
 ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}li{margin-bottom:5px}b.h{color:var(--tx)}
+#hm{width:100%;height:auto;aspect-ratio:3/2;border:1px solid var(--line);border-radius:4px;touch-action:manipulation;display:block}
+.legend{height:6px;border-radius:3px;background:linear-gradient(90deg,#ff3d5a,#ffb020,#34f5a0);margin:8px 0 2px}
+.rd{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
+.rd .meta{grid-column:1/3}
+.pill{padding:2px 10px;border-radius:3px;font-size:11px;letter-spacing:.12em;font-weight:700;color:#02101a}
 #prog{color:var(--wa);font-size:12px;min-height:16px;margin-bottom:6px}
 </style>
 </head>
@@ -63,11 +68,36 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 </div>
 
 <div class="panel">
+  <h2>Readiness check</h2>
+  <div id="ready"><div class="meta">Gathering data…</div></div>
+  <div class="meta" style="margin-top:8px">Based on your live latency, jitter and loss. Run the speed test for a full check on video and streaming.</div>
+</div>
+
+<div class="panel">
   <h2>Room sector scan</h2>
   <input id="label" placeholder="Sector name (e.g. Window corner)">
   <button id="scan">Run 15s scan</button><button id="clr">Clear</button>
   <div id="prog"></div>
   <div id="spots"></div>
+</div>
+
+<div class="panel">
+  <h2>Room heatmap</h2>
+  <div class="meta" style="margin-bottom:8px">Think of the box as a bird's-eye view of your room. Tap where you are standing, then scan. Repeat at 4–6 spots to paint a signal map.</div>
+  <canvas id="hm" width="600" height="400"></canvas>
+  <div class="legend"></div>
+  <div class="meta" style="display:flex;justify-content:space-between"><span>WEAK</span><span>STRONG</span></div>
+  <div style="margin-top:10px"><button id="hscan">Scan selected spot</button><button id="hundo">Undo last</button><button id="hclr">Clear map</button></div>
+  <div id="hmsg" style="color:var(--wa);font-size:12px;min-height:16px">Tap the plan to choose a spot.</div>
+  <div id="hbest" class="meta"></div>
+</div>
+
+<div class="panel">
+  <h2>Notification bar</h2>
+  <div class="meta" style="margin-bottom:8px">Shows live signal details (quality, latency, jitter, loss, speeds, link type) in your notification bar, and alerts you when the connection drops.</div>
+  <button id="nt">Status notification: OFF</button><button id="na" class="on">Dropout alerts: ON</button><button id="ntest">Send test</button>
+  <div id="nmsg" class="meta" style="min-height:16px;margin-top:4px"></div>
+  <div class="meta" style="margin-top:4px">It updates while the app is running, so turn on Keep-alive below and leave the app open in the background.</div>
 </div>
 
 <div class="panel">
@@ -96,7 +126,7 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 const $=id=>document.getElementById(id);
 const PING_URL='https://www.gstatic.com/generate_204';
 const INTERVAL=1200, ROT=8000, FADE=16000;
-let samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
+let notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
 try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
 
 async function ping(){
@@ -167,7 +197,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
-function render(){
+function render(){setTimeout(()=>{pushStatus();updateReady()},0);
   cur=stats(samples.slice(-25));
   $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
   const n=navigator.connection;
@@ -178,8 +208,8 @@ async function tick(){
   samples.push(r);if(samples.length>300)samples.shift();
   blips.push({v:r,t:now,a:((now%ROT)/ROT)*Math.PI*2-Math.PI/2});
   if(scanning)scanning.push(r);
-  if(r===null&&lastUp){lastUp=false;downSince=Date.now()}
-  if(r!==null&&!lastUp){lastUp=true;logDrop('Dropout lasted '+Math.round((Date.now()-downSince)/1000)+' s')}
+  if(r===null&&lastUp){lastUp=false;downSince=Date.now();dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
+  if(r!==null&&!lastUp){lastUp=true;{const sec=Math.round((Date.now()-downSince)/1000);logDrop('Dropout lasted '+sec+' s');dropNotify('✔ Link restored','Dropout lasted '+sec+' s.')}}
   render();
 }
 setInterval(tick,INTERVAL);tick();
@@ -242,13 +272,140 @@ async function testUp(){
 $('spd').onclick=async()=>{
   if(testing)return;testing=true;$('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
   $('spdmsg').textContent='Measuring download…';
-  const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);
+  const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);lastDl=d;
   $('spdmsg').textContent='Measuring upload…';
-  const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);
+  const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);lastUl=u;
   $('spdmsg').textContent=(d===null||u===null)?'Test failed. Link may be too weak or blocked.':'Done at '+new Date().toLocaleTimeString();
   $('spd').textContent='Run speed test';testing=false;
 };
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+
+/* notification bar */
+async function getReg(){try{return 'serviceWorker' in navigator?await navigator.serviceWorker.ready:null}catch(e){return null}}
+function canNotify(){return 'Notification' in window&&Notification.permission==='granted'}
+async function pushStatus(force){
+  if(!notifOn||!canNotify()||!samples.length)return;
+  const now=Date.now();if(!force&&now-lastNotif<5000)return;lastNotif=now;
+  const reg=await getReg();if(!reg)return;
+  const n=navigator.connection,bits=[];
+  bits.push(`⏱ ${cur.avg} ms · jitter ${cur.jit} · loss ${cur.loss}%`);
+  const sp=[];if(lastDl!==null)sp.push('↓ '+lastDl.toFixed(1));if(lastUl!==null)sp.push('↑ '+lastUl.toFixed(1));
+  if(sp.length)bits.push(sp.join('  ')+' Mbps');
+  if(n&&n.effectiveType)bits.push('Link '+n.effectiveType.toUpperCase());
+  reg.showNotification(`SteadyNet · ${label(cur.score)} ${cur.score}/100`,{body:bits.join('\n'),tag:'steadynet-live',renotify:false,silent:true,requireInteraction:true,icon:'icon-192.png',badge:'icon-192.png'}).catch(()=>{});
+}
+async function dropNotify(title,body){
+  if(!notifOn||!dropAlert||!canNotify())return;
+  const reg=await getReg();if(!reg)return;
+  reg.showNotification(title,{body,tag:'steadynet-drop',vibrate:[200,100,200],icon:'icon-192.png',badge:'icon-192.png'}).catch(()=>{});
+}
+function saveNotif(){try{localStorage.setItem('sn_notif',JSON.stringify({on:notifOn,drop:dropAlert}))}catch(e){}}
+function paintNotif(){
+  $('nt').textContent='Status notification: '+(notifOn?'ON':'OFF');$('nt').classList.toggle('on',notifOn);
+  $('na').textContent='Dropout alerts: '+(dropAlert?'ON':'OFF');$('na').classList.toggle('on',dropAlert);
+}
+$('nt').onclick=async()=>{
+  if(!('Notification' in window)){$('nmsg').textContent='Notifications are not supported in this browser. On iPhone, install the app to the Home Screen first.';return}
+  if(notifOn){notifOn=false;saveNotif();paintNotif();
+    const reg=await getReg();if(reg){const l=await reg.getNotifications({tag:'steadynet-live'});l.forEach(x=>x.close())}
+    $('nmsg').textContent='Status notification turned off.';return}
+  let perm=Notification.permission;
+  if(perm==='default')perm=await Notification.requestPermission();
+  if(perm!=='granted'){$('nmsg').textContent='Permission blocked. Allow notifications for this site in your browser or phone settings, then try again.';return}
+  notifOn=true;saveNotif();paintNotif();$('nmsg').textContent='Status notification is live.';pushStatus(true);
+};
+$('na').onclick=()=>{dropAlert=!dropAlert;saveNotif();paintNotif()};
+$('ntest').onclick=async()=>{
+  if(!canNotify()){$('nmsg').textContent='Turn on Status notification first.';return}
+  const reg=await getReg();if(!reg)return;
+  reg.showNotification('SteadyNet test',{body:'Notifications are working.',tag:'steadynet-test',icon:'icon-192.png'}).catch(()=>{});
+};
+try{const sv=JSON.parse(localStorage.getItem('sn_notif')||'{}');dropAlert=sv.drop!==false;notifOn=!!sv.on&&'Notification' in window&&Notification.permission==='granted'}catch(e){}
+paintNotif();
+
+/* readiness check */
+const bad=(v,g,o)=>v<=g?0:v<=o?1:2, low=(v,g,o)=>v>=g?0:v>=o?1:2;
+const VL=['GOOD','OKAY','POOR'],VC=['#34f5a0','#ffb020','#ff3d5a'];
+function updateReady(){
+  const el=$('ready');
+  if(samples.length<5){el.innerHTML='<div class="meta">Gathering data…</div>';return}
+  const L=cur.avg,J=cur.jit,P=cur.loss,D=lastDl,U=lastUl;
+  const lat=(g,o)=>[bad(L,g,o),`Latency ${L} ms is high`],jit=(g,o)=>[bad(J,g,o),`Jitter ${J} ms is high`],los=(g,o)=>[bad(P,g,o),`${P}% packet loss`];
+  const items=[
+    ['💬','Messaging & browsing',false,[lat(300,600),los(5,15)]],
+    ['📞','Voice calls',false,[lat(150,300),jit(30,60),los(2,5)]],
+    ['🎥','Video calls',true,[lat(150,300),jit(30,60),los(2,5),D!==null?[low(D,3,1.5),`Download ${D.toFixed(1)} Mbps is low`]:null,U!==null?[low(U,2,1),`Upload ${U.toFixed(1)} Mbps is low`]:null]],
+    ['📺','HD streaming',true,[los(3,8),jit(80,150),D!==null?[low(D,5,3),`Download ${D.toFixed(1)} Mbps is low`]:null]],
+    ['🎞','4K streaming',true,[los(1,3),D!==null?[low(D,25,15),`Download ${D.toFixed(1)} Mbps is low for 4K`]:null]],
+    ['🎮','Online gaming',false,[lat(60,120),jit(20,40),los(1,3)]]
+  ];
+  el.innerHTML=items.map(([ic,name,needs,checks])=>{
+    const cs=checks.filter(Boolean),w=Math.max(...cs.map(c=>c[0]));
+    const why=w>0?cs.filter(c=>c[0]===w).map(c=>c[1]).join(' · '):'Looks good';
+    const note=needs&&(D===null||U===null&&name==='Video calls')?' (run speed test for full check)':'';
+    return `<div class="rd"><span>${ic} ${name}</span><span class="pill" style="background:${VC[w]}">${VL[w]}</span><div class="meta">${why}${note}</div></div>`;
+  }).join('');
+}
+
+/* room heatmap */
+let heat=[],hSel=null;
+try{heat=JSON.parse(localStorage.getItem('sn_heat')||'[]')}catch(e){}
+const hc=$('hm'),hg=hc.getContext('2d'),HW=600,HH=400;
+function hcol(v){
+  if(v<50){const t=v/50;return[255,Math.round(61+115*t),Math.round(90-58*t)]}
+  const t=(v-50)/50;return[Math.round(255-203*t),Math.round(176+69*t),Math.round(32+128*t)];
+}
+function drawHeat(){
+  hg.clearRect(0,0,HW,HH);hg.fillStyle='#050e19';hg.fillRect(0,0,HW,HH);
+  if(heat.length){
+    const cw=60,ch=40,off=document.createElement('canvas');off.width=cw;off.height=ch;
+    const ox=off.getContext('2d'),img=ox.createImageData(cw,ch);
+    for(let gy=0;gy<ch;gy++)for(let gx=0;gx<cw;gx++){
+      const px=(gx+.5)/cw*HW,py=(gy+.5)/ch*HH;let ws=0,v=0,dm=1e9;
+      for(const p of heat){const dx=px-p.x*HW,dy=py-p.y*HH,d2=dx*dx+dy*dy+1;ws+=1/d2;v+=p.score/d2;dm=Math.min(dm,Math.sqrt(d2))}
+      const c=hcol(v/ws),a=Math.max(0,Math.min(.8,1.15-dm/280)),i=(gy*cw+gx)*4;
+      img.data[i]=c[0];img.data[i+1]=c[1];img.data[i+2]=c[2];img.data[i+3]=Math.round(a*255);
+    }
+    ox.putImageData(img,0,0);hg.imageSmoothingEnabled=true;hg.drawImage(off,0,0,HW,HH);
+  }
+  hg.strokeStyle='rgba(34,211,238,.12)';hg.lineWidth=1;
+  for(let x=75;x<HW;x+=75){hg.beginPath();hg.moveTo(x,0);hg.lineTo(x,HH);hg.stroke()}
+  for(let y=50;y<HH;y+=50){hg.beginPath();hg.moveTo(0,y);hg.lineTo(HW,y);hg.stroke()}
+  hg.strokeStyle='rgba(34,211,238,.6)';hg.lineWidth=3;hg.strokeRect(1.5,1.5,HW-3,HH-3);
+  let best=null;heat.forEach(p=>{if(!best||p.score>best.score)best=p});
+  heat.forEach(p=>{
+    const x=p.x*HW,y=p.y*HH;
+    hg.fillStyle='#02060d';hg.beginPath();hg.arc(x,y,20,0,7);hg.fill();
+    hg.strokeStyle=p===best?'#34f5a0':'#22d3ee';hg.lineWidth=p===best?4:2;hg.beginPath();hg.arc(x,y,20,0,7);hg.stroke();
+    hg.fillStyle='#d6f3ff';hg.font='bold 17px monospace';hg.textAlign='center';hg.fillText(p.score,x,y+6);
+    if(p===best){hg.fillStyle='#34f5a0';hg.fillText('◆',x,y-28)}
+  });
+  hg.textAlign='left';
+  if(hSel){const x=hSel.x*HW,y=hSel.y*HH;hg.strokeStyle='#ffb020';hg.lineWidth=3;hg.setLineDash([6,5]);hg.beginPath();hg.arc(x,y,24,0,7);hg.stroke();hg.setLineDash([]);hg.fillStyle='#ffb020';hg.beginPath();hg.arc(x,y,5,0,7);hg.fill()}
+  $('hbest').textContent=best?`◆ Best spot so far scores ${best.score}/100 (${best.avg} ms, ${best.loss}% loss). ${heat.length} spot${heat.length>1?'s':''} scanned.`:'';
+}
+function saveHeat(){try{localStorage.setItem('sn_heat',JSON.stringify(heat))}catch(e){}}
+hc.addEventListener('pointerdown',e=>{
+  if(scanning)return;
+  const r=hc.getBoundingClientRect();
+  hSel={x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};
+  $('hmsg').textContent='Spot selected. Hold still and tap Scan.';drawHeat();
+});
+$('hscan').onclick=()=>{
+  if(scanning)return;
+  if(!hSel){$('hmsg').textContent='Tap the plan first to choose where you are standing.';return}
+  const pt=hSel;scanning=[];let left=15;
+  $('hmsg').textContent='SCANNING… '+left+' s — hold still';
+  const iv=setInterval(()=>{left--;$('hmsg').textContent='SCANNING… '+left+' s — hold still'},1000);
+  setTimeout(()=>{
+    clearInterval(iv);const st=stats(scanning);scanning=null;
+    heat.push({x:pt.x,y:pt.y,score:st.score,avg:st.avg,loss:st.loss});saveHeat();hSel=null;drawHeat();
+    $('hmsg').textContent='SCAN COMPLETE — tap another spot in the room';
+  },15000);
+};
+$('hundo').onclick=()=>{if(scanning)return;heat.pop();saveHeat();drawHeat()};
+$('hclr').onclick=()=>{if(scanning)return;heat=[];hSel=null;saveHeat();drawHeat();$('hmsg').textContent='Map cleared. Tap the plan to choose a spot.'};
+drawHeat();updateReady();
 </script>
 </body>
 </html>
