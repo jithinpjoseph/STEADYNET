@@ -44,6 +44,11 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 .rd{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
 .rd .meta{grid-column:1/3}
 .pill{padding:2px 10px;border-radius:3px;font-size:11px;letter-spacing:.12em;font-weight:700;color:#02101a}
+#coach{display:none;border:1px solid var(--bad);background:rgba(255,61,90,.08);color:#ffd0d8;padding:10px;border-radius:4px;margin-top:10px;font-size:12.5px;line-height:1.4}
+.hv{font-size:44px;font-weight:700;text-align:center;color:var(--cy);text-shadow:0 0 14px var(--cy);margin:6px 0 0}
+.hd{text-align:center;font-size:15px;letter-spacing:.3em;min-height:22px;margin-bottom:8px}
+.hbar{height:12px;background:#0b2234;border-radius:6px;overflow:hidden;margin:6px 0}.hbar i{display:block;height:100%;width:0;background:var(--ok);box-shadow:0 0 10px var(--ok);transition:width .2s}
+.tip{display:grid;grid-template-columns:14px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.4}.tip i{width:10px;height:10px;border-radius:50%;margin-top:4px}
 #prog{color:var(--wa);font-size:12px;min-height:16px;margin-bottom:6px}
 </style>
 </head>
@@ -65,12 +70,18 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
   <div style="text-align:center;margin-top:10px"><button id="spd" style="margin:0">Run speed test</button></div>
   <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Uses about 5 MB of data per test.</div>
   <div id="info"></div>
+  <div id="coach"></div>
 </div>
 
 <div class="panel">
   <h2>Readiness check</h2>
   <div id="ready"><div class="meta">Gathering data…</div></div>
   <div class="meta" style="margin-top:8px">Based on your live latency, jitter and loss. Run the speed test for a full check on video and streaming.</div>
+</div>
+
+<div class="panel">
+  <h2>Smart advisor</h2>
+  <div id="adv"><div class="meta">Gathering data…</div></div>
 </div>
 
 <div class="panel">
@@ -90,6 +101,16 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
   <div style="margin-top:10px"><button id="hscan">Scan selected spot</button><button id="hundo">Undo last</button><button id="hclr">Clear map</button></div>
   <div id="hmsg" style="color:var(--wa);font-size:12px;min-height:16px">Tap the plan to choose a spot.</div>
   <div id="hbest" class="meta"></div>
+</div>
+
+<div class="panel">
+  <h2>Signal hunter</h2>
+  <div class="meta" style="margin-bottom:8px">Walk slowly around the room. Beeps get <b class="h">faster and higher</b> as your connection improves, and the screen says HOTTER or COLDER. Stop where the beeps are fastest.</div>
+  <div class="hv" id="hv">-- ms</div>
+  <div class="hd" id="hdir"></div>
+  <div class="hbar"><i id="hbar"></i></div>
+  <div class="meta" id="hbest2" style="text-align:center;min-height:16px"></div>
+  <div style="margin-top:8px"><button id="hon">Start hunter</button><button id="hsnd" class="on">Sound: ON</button></div>
 </div>
 
 <div class="panel">
@@ -126,7 +147,7 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 const $=id=>document.getElementById(id);
 const PING_URL='https://www.gstatic.com/generate_204';
 const INTERVAL=1200, ROT=8000, FADE=16000;
-let notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
+let dropCount=0,notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
 try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
 
 async function ping(){
@@ -197,7 +218,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
-function render(){setTimeout(()=>{pushStatus();updateReady()},0);
+function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor()},0);
   cur=stats(samples.slice(-25));
   $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
   const n=navigator.connection;
@@ -208,7 +229,7 @@ async function tick(){
   samples.push(r);if(samples.length>300)samples.shift();
   blips.push({v:r,t:now,a:((now%ROT)/ROT)*Math.PI*2-Math.PI/2});
   if(scanning)scanning.push(r);
-  if(r===null&&lastUp){lastUp=false;downSince=Date.now();dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
+  if(r===null&&lastUp){lastUp=false;downSince=Date.now();dropCount++;dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
   if(r!==null&&!lastUp){lastUp=true;{const sec=Math.round((Date.now()-downSince)/1000);logDrop('Dropout lasted '+sec+' s');dropNotify('✔ Link restored','Dropout lasted '+sec+' s.')}}
   render();
 }
@@ -406,6 +427,88 @@ $('hscan').onclick=()=>{
 $('hundo').onclick=()=>{if(scanning)return;heat.pop();saveHeat();drawHeat()};
 $('hclr').onclick=()=>{if(scanning)return;heat=[];hSel=null;saveHeat();drawHeat();$('hmsg').textContent='Map cleared. Tap the plan to choose a spot.'};
 drawHeat();updateReady();
+
+/* signal hunter */
+let hOn=false,hCtx=null,hTimer=null,hHist=[],hSm=null,hBestMs=null,hSound=true,hWake=null;
+function beep(freq,dur,type,vol){
+  if(!hSound||!hCtx)return;
+  const o=hCtx.createOscillator(),g=hCtx.createGain(),t=hCtx.currentTime;
+  o.type=type||'sine';o.frequency.value=freq;
+  g.gain.setValueAtTime(vol||.25,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g);g.connect(hCtx.destination);o.start(t);o.stop(t+dur+.02);
+}
+async function hunterLoop(){
+  if(!hOn)return;
+  const r=await ping();if(!hOn)return;
+  let gap;
+  if(r===null){
+    hSm=hSm===null?1500:hSm*.6+1500*.4;beep(110,.28,'sawtooth',.3);gap=700;
+    if(navigator.vibrate)navigator.vibrate([80,40,80]);
+  }else{
+    hSm=hSm===null?r:hSm*.6+r*.4;
+    beep(Math.max(300,Math.min(1400,1400-Math.min(hSm,1000)*1.1)),.07,'sine',.25);
+    gap=120+Math.min(hSm,1000)*.7;
+    if(navigator.vibrate)navigator.vibrate(20);
+  }
+  const now=Date.now();hHist.push([now,hSm]);hHist=hHist.filter(x=>now-x[0]<8000);
+  const old=hHist.find(x=>now-x[0]>=3000);
+  let d='',c='var(--mu)';
+  if(old){const dl=hSm-old[1];if(dl<-15){d='▲ HOTTER';c='var(--ok)'}else if(dl>15){d='▼ COLDER';c='var(--bad)'}else{d='● STEADY'}}
+  $('hv').textContent=r===null?'LOST':Math.round(hSm)+' ms';
+  $('hdir').textContent=d;$('hdir').style.color=c;
+  $('hbar').style.width=(100-Math.min(hSm,600)/6)+'%';
+  if(r!==null&&(hBestMs===null||hSm<hBestMs))hBestMs=hSm;
+  $('hbest2').textContent=hBestMs!==null?'Best reading this session: '+Math.round(hBestMs)+' ms':'';
+  hTimer=setTimeout(hunterLoop,gap);
+}
+$('hon').onclick=async()=>{
+  if(hOn){hOn=false;clearTimeout(hTimer);$('hon').textContent='Start hunter';$('hon').classList.remove('on');$('hdir').textContent='';
+    try{hWake&&hWake.release()}catch(e){}hWake=null;return}
+  try{hCtx=hCtx||new(window.AudioContext||window.webkitAudioContext)();await hCtx.resume()}catch(e){}
+  try{if('wakeLock' in navigator)hWake=await navigator.wakeLock.request('screen')}catch(e){}
+  hOn=true;hSm=null;hHist=[];hBestMs=null;$('hon').textContent='Stop hunter';$('hon').classList.add('on');hunterLoop();
+};
+$('hsnd').onclick=()=>{hSound=!hSound;$('hsnd').textContent='Sound: '+(hSound?'ON':'OFF');$('hsnd').classList.toggle('on',hSound)};
+
+/* go-to-best-spot coach */
+let poorStreak=0,lastCoach=0;
+function updateCoach(){
+  const el=$('coach');if(samples.length<5)return;
+  if(cur.score<45)poorStreak++;else poorStreak=0;
+  if(poorStreak<3){el.style.display='none';return}
+  let best=null;heat.forEach(p=>{if(!best||p.score>best.score)best=p});
+  let msg;
+  if(!best)msg=`⚠ Signal is poor (${cur.score}/100). Scan a few spots in the Room heatmap so I can guide you to the best one.`;
+  else if(best.score>=cur.score+15){
+    const v=best.y<.34?'top':best.y>.66?'bottom':'',h=best.x<.34?'left':best.x>.66?'right':'';
+    const where=(v||h)?'the '+[v,h].filter(Boolean).join('-')+' of your map':'the center of your map';
+    msg=`⚠ Signal is poor (${cur.score}/100). Your best scanned spot (${best.score}/100) is at ${where}. Move there.`;
+  }else msg=`⚠ Signal is poor (${cur.score}/100) and no scanned spot is clearly better. Try a new spot or use Signal hunter.`;
+  el.textContent=msg;el.style.display='block';
+  if(notifOn&&canNotify()&&Date.now()-lastCoach>600000){
+    lastCoach=Date.now();
+    getReg().then(reg=>reg&&reg.showNotification('SteadyNet · Move to a better spot',{body:msg,tag:'steadynet-coach',vibrate:[200,100,200],icon:'icon-192.png',badge:'icon-192.png'})).catch(()=>{});
+  }
+}
+
+/* smart advisor */
+function updateAdvisor(){
+  const el=$('adv');
+  if(samples.length<5){el.innerHTML='<div class="meta">Gathering data…</div>';return}
+  const L=cur.avg,J=cur.jit,P=cur.loss,n=navigator.connection,tips=[],add=(lv,t)=>tips.push([lv,t]);
+  if(P>=15)add(2,'Severe packet loss. Toggle airplane mode for 10 s, move to your best spot, or switch to Wi-Fi.');
+  else if(P>=5)add(2,'Noticeable packet loss, usually a weak signal. Move higher or nearer a window, or use Wi-Fi Calling.');
+  if(J>=40&&P<5)add(1,'Jittery connection: timing is unstable, which hurts calls and games. Hold still, avoid walls and metal, or switch to Wi-Fi.');
+  if(L>=300&&P<5)add(1,'High latency with little loss: likely tower congestion. Try 4G-only mode, or try again at a quieter hour.');
+  if(n&&['slow-2g','2g','3g'].includes(n.effectiveType))add(1,`Your phone reports a slow ${n.effectiveType.toUpperCase()} link. Set the network mode to 4G/LTE only in phone settings.`);
+  if(n&&n.type==='cellular'&&cur.score<60)add(1,'You are on mobile data. If Wi-Fi is available, connect to it or turn on Wi-Fi Calling.');
+  if(dropCount>=3)add(1,`${dropCount} dropouts this session: often the phone hopping between towers. Try 4G-only and a spot with a steadier reading.`);
+  if(lastDl!==null&&lastDl<2)add(1,`Download is only ${lastDl.toFixed(1)} Mbps. Pause background downloads and updates, or try your best spot.`);
+  if(!tips.length)add(0,'Your network looks healthy. Run a speed test for a full check, and keep Keep-alive on while you work.');
+  tips.sort((a,b)=>b[0]-a[0]);
+  el.innerHTML=tips.slice(0,3).map(([lv,t])=>`<div class="tip"><i style="background:${VC[lv===0?0:lv]};box-shadow:0 0 8px ${VC[lv]}"></i><span>${t}</span></div>`).join('');
+}
+updateAdvisor();
 </script>
 </body>
 </html>
