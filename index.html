@@ -50,11 +50,46 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 .hbar{height:12px;background:#0b2234;border-radius:6px;overflow:hidden;margin:6px 0}.hbar i{display:block;height:100%;width:0;background:var(--ok);box-shadow:0 0 10px var(--ok);transition:width .2s}
 .tip{display:grid;grid-template-columns:14px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:13px;line-height:1.4}.tip i{width:10px;height:10px;border-radius:50%;margin-top:4px}
 #prog{color:var(--wa);font-size:12px;min-height:16px;margin-bottom:6px}
+
+body{padding:0 16px calc(90px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;margin:0 -16px 12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:rgba(2,6,13,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{font-size:14px;letter-spacing:.32em;color:var(--cy);text-shadow:0 0 12px var(--cy);font-weight:700}
+.chip{font-size:12px;letter-spacing:.1em;border:1px solid var(--line);border-radius:99px;padding:5px 12px;color:var(--mu);font-weight:700}
+.tab{display:none}.tab.on{display:block;animation:fi .25s ease}
+@keyframes fi{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.tabhead{margin:2px 2px 12px}.tabhead b{display:block;font-size:20px;letter-spacing:.04em}.tabhead span{color:var(--mu);font-size:12px}
+.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;z-index:30;display:grid;grid-template-columns:repeat(3,1fr);background:rgba(3,10,18,.94);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nb{background:none;border:0;box-shadow:none;border-radius:0;color:var(--mu);margin:0;padding:10px 0 9px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;letter-spacing:.2em;position:relative;min-height:56px}
+.nb svg{width:24px;height:24px}.nb.on{color:var(--cy);text-shadow:0 0 10px rgba(34,211,238,.6)}
+.nb.on::before{content:"";position:absolute;top:0;left:30%;right:30%;height:2px;background:var(--cy);box-shadow:0 0 10px var(--cy)}
+.nb em{display:none;position:absolute;top:8px;left:calc(50% + 8px);width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 8px var(--bad)}
+button{min-height:44px}
+#spd{background:var(--cy);color:#02101a;font-weight:700}
+#ready{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rd{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:10px;border:1px solid var(--line);border-radius:6px;background:rgba(34,211,238,.03)}
+.rd>span:first-child{font-size:13px}
+details.panel summary{font-size:11px;letter-spacing:.25em;color:var(--cy);text-transform:uppercase;font-weight:600;cursor:pointer;list-style:none;min-height:24px}
+details.panel summary::after{content:"+";float:right}details.panel[open] summary::after{content:"–"}
+details.panel[open] summary{margin-bottom:10px}
+
+/* modern buttons */
+button{font:600 14px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:.01em;text-transform:none;color:var(--tx);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:0 18px;min-height:46px;margin:0 8px 8px 0;box-shadow:none;transition:transform .12s,background .2s,box-shadow .2s;-webkit-tap-highlight-color:transparent;cursor:pointer}
+button:active{transform:scale(.96);background:rgba(255,255,255,.12)}
+#spd,#scan,#hscan,#hon{background:linear-gradient(135deg,#22d3ee,#3b82f6);color:#02101a;border:0;box-shadow:0 6px 18px rgba(34,211,238,.28)}
+#spd:active,#scan:active,#hscan:active,#hon:active{background:linear-gradient(135deg,#1bb8d1,#2f6fdb)}
+#hon.on{background:linear-gradient(135deg,#ff3d5a,#ff7a45);color:#fff;box-shadow:0 6px 18px rgba(255,61,90,.3)}
+#clr,#hclr{color:#ff8da0}
+button.tg{display:inline-flex;align-items:center;gap:12px;padding:0 10px 0 16px}
+button.tg::after{content:"";flex:none;width:42px;height:24px;border-radius:99px;background:radial-gradient(circle 9px at 12px 50%,#fff 98%,transparent 100%),rgba(255,255,255,.18)}
+button.tg.on{background:rgba(34,211,238,.1);border-color:rgba(34,211,238,.45);color:var(--tx)}
+button.tg.on::after{background:radial-gradient(circle 9px at 30px 50%,#fff 98%,transparent 100%),linear-gradient(135deg,#22d3ee,#34f5a0)}
+input{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:12px;min-height:46px;padding:0 14px}
+input:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(34,211,238,.18)}
 </style>
 </head>
 <body>
-<h1>◉ STEADYNET // SCAN</h1>
-
+<header class="top"><div class="brand">◉ STEADYNET</div><div class="chip" id="chip">LINKING</div></header>
+<section class="tab" id="t-home"><div class="tabhead"><b>Live link</b><span>Your connection right now</span></div>
 <div class="panel">
   <h2>Signal radar</h2>
   <div class="radar"><canvas id="cv" width="800" height="800"></canvas></div>
@@ -82,14 +117,16 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 <div class="panel">
   <h2>Smart advisor</h2>
   <div id="adv"><div class="meta">Gathering data…</div></div>
-</div>
-
+</div></section>
+<section class="tab" id="t-locate"><div class="tabhead"><b>Find your best spot</b><span>Hunt by sound, map the room, or scan sectors</span></div>
 <div class="panel">
-  <h2>Room sector scan</h2>
-  <input id="label" placeholder="Sector name (e.g. Window corner)">
-  <button id="scan">Run 15s scan</button><button id="clr">Clear</button>
-  <div id="prog"></div>
-  <div id="spots"></div>
+  <h2>Signal hunter</h2>
+  <div class="meta" style="margin-bottom:8px">Walk slowly around the room. Beeps get <b class="h">faster and higher</b> as your connection improves, and the screen says HOTTER or COLDER. Stop where the beeps are fastest.</div>
+  <div class="hv" id="hv">-- ms</div>
+  <div class="hd" id="hdir"></div>
+  <div class="hbar"><i id="hbar"></i></div>
+  <div class="meta" id="hbest2" style="text-align:center;min-height:16px"></div>
+  <div style="margin-top:8px"><button id="hon">Start hunter</button><button id="hsnd" class="on tg">Sound: ON</button></div>
 </div>
 
 <div class="panel">
@@ -104,27 +141,25 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
 </div>
 
 <div class="panel">
-  <h2>Signal hunter</h2>
-  <div class="meta" style="margin-bottom:8px">Walk slowly around the room. Beeps get <b class="h">faster and higher</b> as your connection improves, and the screen says HOTTER or COLDER. Stop where the beeps are fastest.</div>
-  <div class="hv" id="hv">-- ms</div>
-  <div class="hd" id="hdir"></div>
-  <div class="hbar"><i id="hbar"></i></div>
-  <div class="meta" id="hbest2" style="text-align:center;min-height:16px"></div>
-  <div style="margin-top:8px"><button id="hon">Start hunter</button><button id="hsnd" class="on">Sound: ON</button></div>
+  <h2>Room sector scan</h2>
+  <input id="label" placeholder="Sector name (e.g. Window corner)">
+  <button id="scan">Run 15s scan</button><button id="clr">Clear</button>
+  <div id="prog"></div>
+  <div id="spots"></div>
+</div></section>
+<section class="tab" id="t-link"><div class="tabhead"><b>Link tools</b><span>Keep the link alive, get alerts, review dropouts</span></div>
+<div class="panel">
+  <h2>Keep-alive link</h2>
+  <div class="meta" style="margin-bottom:8px">Sends rapid micro-pings and holds the screen awake so the link doesn't idle.</div>
+  <button id="ka" class="tg">Keep-alive: OFF</button>
 </div>
 
 <div class="panel">
   <h2>Notification bar</h2>
   <div class="meta" style="margin-bottom:8px">Shows live signal details (quality, latency, jitter, loss, speeds, link type) in your notification bar, and alerts you when the connection drops.</div>
-  <button id="nt">Status notification: OFF</button><button id="na" class="on">Dropout alerts: ON</button><button id="ntest">Send test</button>
+  <button id="nt" class="tg">Status notification: OFF</button><button id="na" class="on tg">Dropout alerts: ON</button><button id="ntest">Send test</button>
   <div id="nmsg" class="meta" style="min-height:16px;margin-top:4px"></div>
   <div class="meta" style="margin-top:4px">It updates while the app is running, so turn on Keep-alive below and leave the app open in the background.</div>
-</div>
-
-<div class="panel">
-  <h2>Keep-alive link</h2>
-  <div class="meta" style="margin-bottom:8px">Sends rapid micro-pings and holds the screen awake so the link doesn't idle.</div>
-  <button id="ka">Keep-alive: OFF</button>
 </div>
 
 <div class="panel">
@@ -132,8 +167,8 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
   <div class="log" id="log"><div>No dropouts recorded.</div></div>
 </div>
 
-<div class="panel">
-  <h2>Real fixes</h2>
+<details class="panel">
+  <summary>Real fixes for weak signal</summary>
   <ul>
     <li>Enable <b class="h">Wi-Fi Calling</b> and use Wi-Fi instead of mobile data.</li>
     <li>Use the sector scan: higher and nearer a window usually wins.</li>
@@ -141,7 +176,13 @@ ul{padding-left:16px;margin:0;color:var(--mu);font-size:12.5px;line-height:1.5}l
     <li>Airplane mode for 10 s re-registers to the tower; try 4G-only mode.</li>
     <li>Weak everywhere indoors? Use a signal booster, Wi-Fi extender or carrier femtocell.</li>
   </ul>
-</div>
+</details></section>
+
+<nav class="nav">
+  <button class="nb" data-t="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/></svg>HOME</button>
+  <button class="nb" data-t="locate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>LOCATE<em id="dotLoc"></em></button>
+  <button class="nb" data-t="link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>LINK</button>
+</nav>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -218,7 +259,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
-function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor()},0);
+function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor();updateChip()},0);
   cur=stats(samples.slice(-25));
   $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
   const n=navigator.connection;
@@ -509,6 +550,25 @@ function updateAdvisor(){
   el.innerHTML=tips.slice(0,3).map(([lv,t])=>`<div class="tip"><i style="background:${VC[lv===0?0:lv]};box-shadow:0 0 8px ${VC[lv]}"></i><span>${t}</span></div>`).join('');
 }
 updateAdvisor();
+
+/* tabs and header chip */
+function showTab(id){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id==='t-'+id));
+  document.querySelectorAll('.nb').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
+  try{localStorage.setItem('sn_tab',id)}catch(e){}
+  window.scrollTo(0,0);if(id==='locate')drawHeat();
+}
+document.querySelectorAll('.nb').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+function updateChip(){
+  const el=$('chip');if(!samples.length)return;
+  const off=!lastUp,c=off?'#ff3d5a':col(cur.score);
+  el.textContent=off?'OFFLINE':cur.score+' · '+label(cur.score);
+  el.style.color=c;el.style.borderColor=c;el.style.boxShadow='0 0 10px '+c+'55';
+  $('dotLoc').style.display=poorStreak>=3?'block':'none';
+}
+let t0='home';try{t0=localStorage.getItem('sn_tab')||'home'}catch(e){}
+if(!['home','locate','link'].includes(t0))t0='home';
+showTab(t0);
 </script>
 </body>
 </html>
