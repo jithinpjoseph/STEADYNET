@@ -85,16 +85,33 @@ button.tg.on{background:rgba(34,211,238,.1);border-color:rgba(34,211,238,.45);co
 button.tg.on::after{background:radial-gradient(circle 9px at 30px 50%,#fff 98%,transparent 100%),linear-gradient(135deg,#22d3ee,#34f5a0)}
 input{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:12px;min-height:46px;padding:0 14px}
 input:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(34,211,238,.18)}
+button.nb.on,button.nb.on:active{background:none;border:0;box-shadow:none;color:var(--cy)}
+.ph{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.ph h2{margin:0}
+.seg{display:inline-flex;background:rgba(255,255,255,.07);border-radius:99px;padding:3px}
+.seg button.sg{min-height:30px;padding:0 14px;margin:0;border:0;border-radius:99px;background:transparent;color:var(--mu);font-size:12px;box-shadow:none}
+.seg button.sg.on{background:var(--cy);color:#02101a}
+#gm,#lg{width:100%;height:auto;display:block}
+#verdict{text-align:center;font-size:14px;line-height:1.45;margin:0 6px 16px;min-height:40px}
+.gh{display:flex;justify-content:space-between;font-size:12px;color:var(--mu);margin:0 2px 6px}
 </style>
 </head>
 <body>
 <header class="top"><div class="brand">◉ STEADYNET</div><div class="chip" id="chip">LINKING</div></header>
 <section class="tab" id="t-home"><div class="tabhead"><b>Live link</b><span>Your connection right now</span></div>
 <div class="panel">
-  <h2>Signal radar</h2>
-  <div class="radar"><canvas id="cv" width="800" height="800"></canvas></div>
+  <div class="ph"><h2>Live signal</h2><div class="seg"><button class="sg on" data-v="meter">Meter</button><button class="sg" data-v="radar">Radar</button></div></div>
+  <div id="vMeter">
+    <canvas id="gm" width="600" height="340"></canvas>
+    <div id="verdict"></div>
+    <div class="gh"><span>Response time · last ~70 s</span><span>lower is better</span></div>
+    <canvas id="lg" width="600" height="240"></canvas>
+  </div>
+  <div id="vRadar" style="display:none">
+    <div class="radar"><canvas id="cv" width="800" height="800"></canvas></div>
+    <div class="meta" style="text-align:center;margin-top:6px">Each dot is one test. Closer to the centre = faster. A red ✕ means the test was lost.</div>
+  </div>
   <div class="stats">
-    <div><b id="avg">--</b><span>LATENCY ms</span></div>
+    <div><b id="avg">--</b><span>DELAY ms</span></div>
     <div><b id="jit">--</b><span>JITTER ms</span></div>
     <div><b id="loss">--</b><span>LOSS %</span></div>
   </div>
@@ -103,7 +120,7 @@ input:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(34,211,238,.18)}
     <div><b id="ul">--</b><span>UPLOAD Mbps</span></div>
   </div>
   <div style="text-align:center;margin-top:10px"><button id="spd" style="margin:0">Run speed test</button></div>
-  <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Uses about 5 MB of data per test.</div>
+  <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Pings pause during the test. Uses up to about 4 MB and stops after 8 s per direction.</div>
   <div id="info"></div>
   <div id="coach"></div>
 </div>
@@ -188,13 +205,20 @@ input:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(34,211,238,.18)}
 const $=id=>document.getElementById(id);
 const PING_URL='https://www.gstatic.com/generate_204';
 const INTERVAL=1200, ROT=8000, FADE=16000;
-let dropCount=0,notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
+let vMode='meter',testing=false,failStreak=0,dropCount=0,notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
 try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
 
+const PING_URLS=['https://www.gstatic.com/generate_204','https://cp.cloudflare.com/generate_204'];
+function pingOne(url,ms){
+  return new Promise((res,rej)=>{
+    const t=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),ms);
+    fetch(url+'?t='+Date.now(),{mode:'no-cors',cache:'no-store',signal:c.signal})
+      .then(()=>{clearTimeout(to);res(Math.round(performance.now()-t))})
+      .catch(e=>{clearTimeout(to);rej(e)});
+  });
+}
 async function ping(){
-  const t=performance.now(),ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),4000);
-  try{await fetch(PING_URL+'?t='+Date.now(),{mode:'no-cors',cache:'no-store',signal:ctl.signal});clearTimeout(to);return Math.round(performance.now()-t)}
-  catch(e){clearTimeout(to);return null}
+  try{return await Promise.any(PING_URLS.map(u=>pingOne(u,4000)))}catch(e){return null}
 }
 function stats(arr){
   const ok=arr.filter(x=>x!==null);
@@ -206,11 +230,12 @@ function stats(arr){
   return{avg:Math.round(avg),jit:Math.round(j),loss:Math.round(loss),score};
 }
 const col=s=>s>=75?'#34f5a0':s>=45?'#ffb020':'#ff3d5a';
-const label=s=>s>=75?'STABLE':s>=45?'UNSTABLE':'POOR';
+const label=s=>s>=75?'GOOD':s>=45?'FAIR':'POOR';
 
 /* radar */
 const cv=$('cv'),g=cv.getContext('2d'),W=800,C=W/2,R=340;
 function frame(now){
+  if(vMode==='meter'){requestAnimationFrame(frame);return}
   g.clearRect(0,0,W,W);
   const ang=((now%ROT)/ROT)*Math.PI*2-Math.PI/2;
   // rings
@@ -252,25 +277,28 @@ function frame(now){
   g.strokeStyle=col(cur.score);g.lineWidth=2;g.beginPath();g.arc(C,C,92,0,7);g.stroke();
   g.textAlign='center';g.fillStyle=col(cur.score);g.shadowColor=col(cur.score);g.shadowBlur=14;
   g.font='bold 64px monospace';g.fillText(samples.length?cur.score:'--',C,C+16);
-  g.shadowBlur=0;g.font='18px monospace';g.fillStyle='#6b8ba3';g.fillText(samples.length?label(cur.score):'LINKING',C,C+48);
+  g.shadowBlur=0;g.font='18px monospace';g.fillStyle='#6b8ba3';g.fillText(testing?'TESTING':samples.length?label(cur.score):'LINKING',C,C+48);
   g.textAlign='left';
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
-function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor();updateChip()},0);
+function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor();updateChip();drawMeter()},0);
   cur=stats(samples.slice(-25));
   $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
   const n=navigator.connection;
   $('info').textContent=n?`LINK ${(n.effectiveType||'?').toUpperCase()} · ↓ ${n.downlink||'?'} Mbps · RTT ${n.rtt||'?'} ms`:'LINK DATA UNSUPPORTED IN THIS BROWSER';
 }
 async function tick(){
+  if(testing)return;
   const r=await ping(),now=performance.now();
+  if(testing)return;
   samples.push(r);if(samples.length>300)samples.shift();
+  if(r===null)failStreak++;else failStreak=0;
   blips.push({v:r,t:now,a:((now%ROT)/ROT)*Math.PI*2-Math.PI/2});
   if(scanning)scanning.push(r);
-  if(r===null&&lastUp){lastUp=false;downSince=Date.now();dropCount++;dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
+  if(failStreak>=3&&lastUp){lastUp=false;downSince=Date.now()-3*INTERVAL;dropCount++;dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
   if(r!==null&&!lastUp){lastUp=true;{const sec=Math.round((Date.now()-downSince)/1000);logDrop('Dropout lasted '+sec+' s');dropNotify('✔ Link restored','Dropout lasted '+sec+' s.')}}
   render();
 }
@@ -284,7 +312,7 @@ function showSpots(){
   $('spots').innerHTML=s.map((x,i)=>`<div class="spot"><span>${i===0?'◆ ':'◇ '}${x.name.replace(/</g,'&lt;')}</span><span style="color:${col(x.score)}">${x.score}/100</span><div class="bar"><i style="width:${x.score}%;background:${col(x.score)};color:${col(x.score)}"></i></div><span class="meta">${x.avg} ms · ${x.jit} jitter · ${x.loss}% loss</span></div>`).join('');
 }
 $('scan').onclick=()=>{
-  if(scanning)return;
+  if(scanning||testing)return;
   const name=$('label').value.trim()||('Sector '+(spots.length+1));
   scanning=[];let left=15;
   $('prog').textContent='SCANNING… '+left+' s — hold still';
@@ -307,38 +335,51 @@ $('ka').onclick=async()=>{
 };
 
 /* speed test (Cloudflare public test endpoints) */
-let testing=false;
 async function testDown(){
-  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
-  const t0=performance.now();let got=0;
+  const ctl=new AbortController(),hard=setTimeout(()=>ctl.abort(),14000);
+  let t1=null,bytes=0;
   try{
-    const res=await fetch('https://speed.cloudflare.com/__down?bytes=4000000&t='+Date.now(),{cache:'no-store',signal:ctl.signal});
+    const res=await fetch('https://speed.cloudflare.com/__down?bytes=3000000&t='+Date.now(),{cache:'no-store',signal:ctl.signal});
     const rd=res.body.getReader();
-    for(;;){const{done,value}=await rd.read();if(done)break;got+=value.length;
-      $('dl').textContent=(got*8/((performance.now()-t0)/1000)/1e6).toFixed(1)}
-    clearTimeout(to);
-    return got*8/((performance.now()-t0)/1000)/1e6;
-  }catch(e){clearTimeout(to);return null}
+    for(;;){
+      const{done,value}=await rd.read();if(done)break;
+      if(t1===null){t1=performance.now();continue} // start timing at first byte
+      bytes+=value.length;
+      const el=performance.now()-t1;
+      if(el>400)$('dl').textContent=(bytes*8/(el/1000)/1e6).toFixed(1);
+      if(el>8000){ctl.abort();break} // cap each direction at 8 s
+    }
+  }catch(e){}
+  clearTimeout(hard);
+  if(t1===null||bytes===0)return null;
+  return bytes*8/((performance.now()-t1)/1000)/1e6;
 }
-async function testUp(){
-  const size=1000000,buf=new Uint8Array(size);
-  for(let i=0;i<size;i+=65536)crypto.getRandomValues(buf.subarray(i,Math.min(i+65536,size)));
-  const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
-  const t0=performance.now();
-  try{
-    await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:buf,cache:'no-store',signal:ctl.signal});
-    clearTimeout(to);
-    return size*8/((performance.now()-t0)/1000)/1e6;
-  }catch(e){clearTimeout(to);return null}
+function testUp(){
+  return new Promise(res=>{
+    const size=600000,buf=new Uint8Array(size);
+    for(let i=0;i<size;i+=65536)crypto.getRandomValues(buf.subarray(i,Math.min(i+65536,size)));
+    const x=new XMLHttpRequest();x.open('POST','https://speed.cloudflare.com/__up');x.timeout=15000;
+    let t0=null,l0=0,tl=0,ll=0;
+    x.upload.onprogress=e=>{
+      const now=performance.now();
+      if(t0===null){t0=now;l0=e.loaded;return}
+      tl=now;ll=e.loaded;const el=now-t0;
+      if(el>400)$('ul').textContent=((ll-l0)*8/(el/1000)/1e6).toFixed(1);
+      if(el>8000)x.abort();
+    };
+    x.onloadend=()=>{res(t0!==null&&tl>t0&&ll>l0?(ll-l0)*8/((tl-t0)/1000)/1e6:null)};
+    x.send(buf);
+  });
 }
 $('spd').onclick=async()=>{
-  if(testing)return;testing=true;$('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
+  if(testing)return;if(scanning){$('spdmsg').textContent='Wait for the scan to finish first.';return}
+  testing=true;drawMeter();$('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
   $('spdmsg').textContent='Measuring download…';
   const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);lastDl=d;
   $('spdmsg').textContent='Measuring upload…';
   const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);lastUl=u;
   $('spdmsg').textContent=(d===null||u===null)?'Test failed. Link may be too weak or blocked.':'Done at '+new Date().toLocaleTimeString();
-  $('spd').textContent='Run speed test';testing=false;
+  $('spd').textContent='Run speed test';testing=false;poorStreak=0;drawMeter();
 };
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
@@ -454,7 +495,7 @@ hc.addEventListener('pointerdown',e=>{
   $('hmsg').textContent='Spot selected. Hold still and tap Scan.';drawHeat();
 });
 $('hscan').onclick=()=>{
-  if(scanning)return;
+  if(scanning||testing)return;
   if(!hSel){$('hmsg').textContent='Tap the plan first to choose where you are standing.';return}
   const pt=hSel;scanning=[];let left=15;
   $('hmsg').textContent='SCANNING… '+left+' s — hold still';
@@ -569,6 +610,71 @@ function updateChip(){
 let t0='home';try{t0=localStorage.getItem('sn_tab')||'home'}catch(e){}
 if(!['home','locate','link'].includes(t0))t0='home';
 showTab(t0);
+
+/* meter + response-time graph */
+const gm=$('gm'),gx=gm.getContext('2d'),lg=$('lg'),lx=lg.getContext('2d');
+const zc=v=>v<150?'#34f5a0':v<400?'#ffb020':'#ff3d5a';
+function drawMeter(){
+  if(vMode!=='meter')return;
+  const W=600,H=340,cx=300,cy=285,R=215,PI=Math.PI;
+  gx.clearRect(0,0,W,H);
+  gx.lineCap='butt';gx.lineWidth=34;
+  [[0,45,'#ff3d5a'],[45,75,'#ffb020'],[75,100,'#34f5a0']].forEach(([a,b,c])=>{
+    gx.strokeStyle=c;gx.globalAlpha=.22;gx.beginPath();gx.arc(cx,cy,R,PI+PI*a/100+.01,PI+PI*b/100-.01);gx.stroke();
+  });
+  gx.globalAlpha=1;
+  const has=samples.length>0&&!testing,off=!lastUp&&samples.length>0,sc=has?cur.score:0;
+  const c=testing?'#22d3ee':off?'#ff3d5a':col(sc);
+  if(has&&sc>0){
+    gx.strokeStyle=c;gx.shadowColor=c;gx.shadowBlur=20;
+    gx.beginPath();gx.arc(cx,cy,R,PI,PI+PI*sc/100);gx.stroke();gx.shadowBlur=0;
+    const a=PI+PI*sc/100;gx.fillStyle='#fff';gx.beginPath();gx.arc(cx+Math.cos(a)*R,cy+Math.sin(a)*R,12,0,7);gx.fill();
+  }
+  gx.textAlign='center';gx.font='bold 15px system-ui,sans-serif';
+  [['POOR',22.5,'#ff3d5a'],['FAIR',60,'#ffb020'],['GOOD',87.5,'#34f5a0']].forEach(([t,p,cc])=>{
+    const a=PI+PI*p/100;gx.fillStyle=cc;gx.globalAlpha=.85;gx.fillText(t,cx+Math.cos(a)*(R+36),cy+Math.sin(a)*(R+36)+5);
+  });
+  gx.globalAlpha=1;gx.fillStyle='#6b8ba3';gx.font='14px system-ui,sans-serif';
+  gx.fillText('0',cx-R,cy+34);gx.fillText('100',cx+R,cy+34);
+  gx.fillStyle=c;gx.shadowColor=c;gx.shadowBlur=16;gx.font='bold 96px system-ui,sans-serif';
+  gx.fillText(testing?'···':off?'--':has?sc:'--',cx,cy-10);gx.shadowBlur=0;
+  gx.font='bold 22px system-ui,sans-serif';
+  gx.fillText(testing?'SPEED TEST RUNNING':off?'NO CONNECTION':has?label(sc):'CHECKING…',cx,cy+30);
+  const v=$('verdict');
+  v.style.color=c;
+  v.textContent=testing?'Pings are paused while the speed test runs.':off?'No connection right now. Waiting for the link to return…':
+    !has?'Measuring your connection…':
+    sc>=75?'Great: browsing, calls and video should work well.':
+    sc>=45?'Fair: browsing works, but calls and video may stutter.':
+    'Poor: expect slow loading and dropped calls. Open the LOCATE tab to find a better spot.';
+  // response-time graph
+  const W2=600,H2=240,top=8,bot=26,ph=H2-top-bot,Y=ms=>top+ph-Math.min(ms,600)/600*ph;
+  lx.clearRect(0,0,W2,H2);
+  [[0,150,'#34f5a0','GOOD'],[150,400,'#ffb020','OKAY'],[400,600,'#ff3d5a','SLOW']].forEach(([a,b,cc,t])=>{
+    lx.fillStyle=cc;lx.globalAlpha=.09;lx.fillRect(0,Y(b),W2,Y(a)-Y(b));
+    lx.globalAlpha=.7;lx.font='bold 12px system-ui,sans-serif';lx.textAlign='left';lx.fillText(t,8,Y(b)+16);lx.globalAlpha=1;
+  });
+  lx.strokeStyle='rgba(255,255,255,.12)';lx.lineWidth=1;lx.setLineDash([4,5]);
+  [150,400].forEach(m=>{lx.beginPath();lx.moveTo(0,Y(m));lx.lineTo(W2,Y(m));lx.stroke()});lx.setLineDash([]);
+  const d=samples.slice(-60),step=(W2-24)/59,X=i=>W2-12-(d.length-1-i)*step;
+  d.forEach((p,i)=>{if(p===null){lx.fillStyle='rgba(255,61,90,.4)';lx.fillRect(X(i)-step/2,top,step,ph)}});
+  lx.lineWidth=2.5;lx.lineJoin='round';lx.strokeStyle='#22d3ee';lx.beginPath();let pen=false;
+  d.forEach((p,i)=>{if(p===null){pen=false;return}if(!pen){lx.moveTo(X(i),Y(p));pen=true}else lx.lineTo(X(i),Y(p))});lx.stroke();
+  d.forEach((p,i)=>{if(p!==null){lx.fillStyle=zc(p);lx.beginPath();lx.arc(X(i),Y(p),3.5,0,7);lx.fill()}});
+  lx.fillStyle='#6b8ba3';lx.font='12px system-ui,sans-serif';lx.textAlign='left';lx.fillText('~70 s ago',8,H2-7);lx.textAlign='right';lx.fillText('now',W2-8,H2-7);
+  if(d.some(p=>p===null)){lx.fillStyle='#ff8da0';lx.textAlign='center';lx.fillText('red bars = lost tests',W2/2,H2-7)}
+}
+function setView(v){
+  vMode=v;
+  $('vMeter').style.display=v==='meter'?'block':'none';
+  $('vRadar').style.display=v==='radar'?'block':'none';
+  document.querySelectorAll('.sg').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  try{localStorage.setItem('sn_view',v)}catch(e){}
+  if(v==='meter')drawMeter();
+}
+document.querySelectorAll('.sg').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+let v0='meter';try{v0=localStorage.getItem('sn_view')||'meter'}catch(e){}
+setView(v0==='radar'?'radar':'meter');
 </script>
 </body>
 </html>
