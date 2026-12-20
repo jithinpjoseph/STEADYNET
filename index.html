@@ -103,6 +103,7 @@ button.nb.on,button.nb.on:active{background:none;border:0;box-shadow:none;color:
   <div id="vMeter">
     <canvas id="gm" width="600" height="340"></canvas>
     <div id="verdict"></div>
+    <div id="live" class="meta" style="text-align:center;margin:-8px 0 14px"></div>
     <div class="gh"><span>Response time · last ~70 s</span><span>lower is better</span></div>
     <canvas id="lg" width="600" height="240"></canvas>
   </div>
@@ -205,7 +206,7 @@ button.nb.on,button.nb.on:active{background:none;border:0;box-shadow:none;color:
 const $=id=>document.getElementById(id);
 const PING_URL='https://www.gstatic.com/generate_204';
 const INTERVAL=1200, ROT=8000, FADE=16000;
-let vMode='meter',testing=false,failStreak=0,dropCount=0,notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
+let lastSampleAt=0,testStart=0,vMode='meter',testing=false,failStreak=0,dropCount=0,notifOn=false,dropAlert=true,lastNotif=0,lastDl=null,lastUl=null,samples=[],blips=[],lastUp=true,downSince=null,keep=false,wake=null,kaiv=null,spots=[],scanning=null,cur={avg:0,jit:0,loss:0,score:0};
 try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
 
 const PING_URLS=['https://www.gstatic.com/generate_204','https://cp.cloudflare.com/generate_204'];
@@ -218,7 +219,10 @@ function pingOne(url,ms){
   });
 }
 async function ping(){
-  try{return await Promise.any(PING_URLS.map(u=>pingOne(u,4000)))}catch(e){return null}
+  return await new Promise(resolve=>{
+    let fails=0;
+    PING_URLS.forEach(u=>pingOne(u,4000).then(resolve).catch(()=>{if(++fails===PING_URLS.length)resolve(null)}));
+  });
 }
 function stats(arr){
   const ok=arr.filter(x=>x!==null);
@@ -284,7 +288,7 @@ function frame(now){
 requestAnimationFrame(frame);
 
 function logDrop(m){const l=$('log');if(l.textContent.startsWith('No dropouts'))l.innerHTML='';const d=document.createElement('div');d.textContent=new Date().toLocaleTimeString()+' // '+m;l.prepend(d)}
-function render(){setTimeout(()=>{pushStatus();updateReady();updateCoach();updateAdvisor();updateChip();drawMeter()},0);
+function render(){setTimeout(refreshUI,0);
   cur=stats(samples.slice(-25));
   $('avg').textContent=cur.avg;$('jit').textContent=cur.jit;$('loss').textContent=cur.loss;
   const n=navigator.connection;
@@ -294,7 +298,7 @@ async function tick(){
   if(testing)return;
   const r=await ping(),now=performance.now();
   if(testing)return;
-  samples.push(r);if(samples.length>300)samples.shift();
+  samples.push(r);lastSampleAt=Date.now();if(samples.length>300)samples.shift();
   if(r===null)failStreak++;else failStreak=0;
   blips.push({v:r,t:now,a:((now%ROT)/ROT)*Math.PI*2-Math.PI/2});
   if(scanning)scanning.push(r);
@@ -372,14 +376,21 @@ function testUp(){
   });
 }
 $('spd').onclick=async()=>{
-  if(testing)return;if(scanning){$('spdmsg').textContent='Wait for the scan to finish first.';return}
-  testing=true;drawMeter();$('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
-  $('spdmsg').textContent='Measuring download…';
-  const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);lastDl=d;
-  $('spdmsg').textContent='Measuring upload…';
-  const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);lastUl=u;
-  $('spdmsg').textContent=(d===null||u===null)?'Test failed. Link may be too weak or blocked.':'Done at '+new Date().toLocaleTimeString();
-  $('spd').textContent='Run speed test';testing=false;poorStreak=0;drawMeter();
+  if(testing)return;
+  if(scanning){$('spdmsg').textContent='Wait for the scan to finish first.';return}
+  testing=true;testStart=Date.now();drawMeter();
+  $('spd').textContent='Testing…';$('dl').textContent=$('ul').textContent='--';
+  try{
+    $('spdmsg').textContent='Measuring download…';
+    const d=await testDown();$('dl').textContent=d===null?'ERR':d.toFixed(1);lastDl=d;
+    $('spdmsg').textContent='Measuring upload…';
+    const u=await testUp();$('ul').textContent=u===null?'ERR':u.toFixed(1);lastUl=u;
+    $('spdmsg').textContent=(d===null||u===null)?'Test failed. Link may be too weak or blocked.':'Done at '+new Date().toLocaleTimeString();
+  }catch(e){
+    $('spdmsg').textContent='Test failed. Try again.';
+  }finally{
+    testing=false;poorStreak=0;$('spd').textContent='Run speed test';drawMeter();tick();
+  }
 };
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
@@ -675,6 +686,25 @@ function setView(v){
 document.querySelectorAll('.sg').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 let v0='meter';try{v0=localStorage.getItem('sn_view')||'meter'}catch(e){}
 setView(v0==='radar'?'radar':'meter');
+
+/* keep the meter alive: isolated refresh, watchdog, wake-up handlers */
+function refreshUI(){
+  try{drawMeter()}catch(e){}
+  [pushStatus,updateReady,updateCoach,updateAdvisor,updateChip].forEach(f=>{try{f()}catch(e){}});
+}
+setInterval(()=>{
+  const now=Date.now();
+  if(testing&&now-testStart>40000){testing=false;$('spd').textContent='Run speed test';$('spdmsg').textContent='Test timed out.';drawMeter()}
+  if(!testing&&lastSampleAt&&now-lastSampleAt>8000)tick();
+  const el=$('live');
+  if(!lastSampleAt){el.innerHTML='Starting…';return}
+  if(testing){el.innerHTML='<span style="color:var(--cy)">●</span> Speed test running';return}
+  const age=Math.round((now-lastSampleAt)/1000);
+  el.innerHTML=age<4?`<span style="color:var(--ok)">●</span> LIVE · updated ${age}s ago`:`<span style="color:var(--wa)">●</span> Updating… no data for ${age}s`;
+},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){tick();refreshUI()}});
+addEventListener('online',()=>{tick()});
+addEventListener('focus',()=>{tick()});
 </script>
 </body>
 </html>
