@@ -121,7 +121,7 @@ button.nb.on,button.nb.on:active{background:none;border:0;box-shadow:none;color:
     <div><b id="ul">--</b><span>UPLOAD Mbps</span></div>
   </div>
   <div style="text-align:center;margin-top:10px"><button id="spd" style="margin:0">Run speed test</button></div>
-  <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Pings pause during the test. Uses up to about 4 MB and stops after 8 s per direction.</div>
+  <div id="spdmsg" class="meta" style="text-align:center;min-height:16px;margin-top:4px">Pings pause during the test. Runs about 8 s per direction; on fast links it can use up to ~40 MB down and ~15 MB up, much less on slow links.</div>
   <div id="info"></div>
   <div id="coach"></div>
 </div>
@@ -210,19 +210,22 @@ let lastSampleAt=0,testStart=0,vMode='meter',testing=false,failStreak=0,dropCoun
 try{spots=JSON.parse(localStorage.getItem('sn_spots')||'[]')}catch(e){}
 
 const PING_URLS=['https://www.gstatic.com/generate_204','https://cp.cloudflare.com/generate_204'];
+let pingIdx=0;
 function pingOne(url,ms){
   return new Promise((res,rej)=>{
     const t=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),ms);
-    fetch(url+'?t='+Date.now(),{mode:'no-cors',cache:'no-store',signal:c.signal})
+    fetch(url+'?t='+Date.now()+'-'+Math.random().toString(36).slice(2),{mode:'no-cors',cache:'no-store',signal:c.signal})
       .then(()=>{clearTimeout(to);res(Math.round(performance.now()-t))})
       .catch(e=>{clearTimeout(to);rej(e)});
   });
 }
+/* One server at a time (alternating), the other only as fallback on failure.
+   Racing both and keeping the fastest understated latency and jitter. */
 async function ping(){
-  return await new Promise(resolve=>{
-    let fails=0;
-    PING_URLS.forEach(u=>pingOne(u,4000).then(resolve).catch(()=>{if(++fails===PING_URLS.length)resolve(null)}));
-  });
+  const first=PING_URLS[pingIdx++%PING_URLS.length];
+  const second=PING_URLS[pingIdx%PING_URLS.length];
+  try{return await pingOne(first,4000)}
+  catch(e){try{return await pingOne(second,4000)}catch(e2){return null}}
 }
 function stats(arr){
   const ok=arr.filter(x=>x!==null);
@@ -294,8 +297,11 @@ function render(){setTimeout(refreshUI,0);
   const n=navigator.connection;
   $('info').textContent=n?`LINK ${(n.effectiveType||'?').toUpperCase()} · ↓ ${n.downlink||'?'} Mbps · RTT ${n.rtt||'?'} ms`:'LINK DATA UNSUPPORTED IN THIS BROWSER';
 }
+let ticking=false;
 async function tick(){
-  if(testing)return;
+  if(testing||ticking)return; // a ping can outlast the 1.2 s interval; never overlap
+  ticking=true;
+  try{
   const r=await ping(),now=performance.now();
   if(testing)return;
   samples.push(r);lastSampleAt=Date.now();if(samples.length>300)samples.shift();
@@ -305,6 +311,7 @@ async function tick(){
   if(failStreak>=3&&lastUp){lastUp=false;downSince=Date.now()-3*INTERVAL;dropCount++;dropNotify('⚠ Signal dropped','Connection lost. Waiting for it to return…')}
   if(r!==null&&!lastUp){lastUp=true;{const sec=Math.round((Date.now()-downSince)/1000);logDrop('Dropout lasted '+sec+' s');dropNotify('✔ Link restored','Dropout lasted '+sec+' s.')}}
   render();
+  }finally{ticking=false}
 }
 setInterval(tick,INTERVAL);tick();
 addEventListener('offline',()=>logDrop('Device reports OFFLINE'));
@@ -334,45 +341,71 @@ $('ka').onclick=async()=>{
   keep=!keep;$('ka').textContent='Keep-alive: '+(keep?'ON':'OFF');$('ka').classList.toggle('on',keep);
   if(keep){
     try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}
-    kaiv=setInterval(ping,800);
+    let kaBusy=false;
+    kaiv=setInterval(async()=>{if(kaBusy)return;kaBusy=true;try{await ping()}finally{kaBusy=false}},800);
   }else{clearInterval(kaiv);try{wake&&wake.release()}catch(e){}wake=null}
 };
 
-/* speed test (Cloudflare public test endpoints) */
+/* Speed test: parallel streams measured over a steady window.
+   A single small file finishes too fast on a good link to measure accurately,
+   so download runs 4 streams for up to 8 s (capped at ~40 MB) and upload
+   3 streams for up to 8 s (capped at ~15 MB). The first second (connection
+   ramp-up) is excluded from the result. */
+const SPD_MS=8000,SPD_WARM=1000;
 async function testDown(){
-  const ctl=new AbortController(),hard=setTimeout(()=>ctl.abort(),14000);
-  let t1=null,bytes=0;
-  try{
-    const res=await fetch('https://speed.cloudflare.com/__down?bytes=3000000&t='+Date.now(),{cache:'no-store',signal:ctl.signal});
-    const rd=res.body.getReader();
-    for(;;){
-      const{done,value}=await rd.read();if(done)break;
-      if(t1===null){t1=performance.now();continue} // start timing at first byte
-      bytes+=value.length;
-      const el=performance.now()-t1;
-      if(el>400)$('dl').textContent=(bytes*8/(el/1000)/1e6).toFixed(1);
-      if(el>8000){ctl.abort();break} // cap each direction at 8 s
-    }
-  }catch(e){}
-  clearTimeout(hard);
-  if(t1===null||bytes===0)return null;
-  return bytes*8/((performance.now()-t1)/1000)/1e6;
+  const ctl=new AbortController(),hard=setTimeout(()=>ctl.abort(),SPD_MS+7000);
+  const CAP=40000000;let total=0,t1=null,warmAt=null,warmBytes=0,done=false;
+  const stream=async()=>{
+    try{
+      const res=await fetch('https://speed.cloudflare.com/__down?bytes=25000000&t='+Date.now()+'-'+Math.random().toString(36).slice(2),{cache:'no-store',signal:ctl.signal});
+      const rd=res.body.getReader();
+      for(;;){
+        const{done:d,value}=await rd.read();if(d)break;
+        if(t1===null)t1=performance.now();
+        total+=value.length;
+        const now=performance.now(),el=now-t1;
+        if(warmAt===null&&el>=SPD_WARM){warmAt=now;warmBytes=total}
+        if(warmAt!==null&&now-warmAt>400)$('dl').textContent=((total-warmBytes)*8/((now-warmAt)/1000)/1e6).toFixed(1);
+        if(el>=SPD_MS||total>=CAP){ctl.abort();break}
+      }
+    }catch(e){}
+  };
+  await Promise.all([stream(),stream(),stream(),stream()]);
+  clearTimeout(hard);done=true;
+  if(t1===null||total===0)return null;
+  const end=performance.now();
+  if(warmAt!==null&&end-warmAt>500&&total>warmBytes)
+    return (total-warmBytes)*8/((end-warmAt)/1000)/1e6;
+  return total*8/((end-t1)/1000)/1e6;
 }
 function testUp(){
   return new Promise(res=>{
-    const size=600000,buf=new Uint8Array(size);
+    const size=5000000,buf=new Uint8Array(size);
     for(let i=0;i<size;i+=65536)crypto.getRandomValues(buf.subarray(i,Math.min(i+65536,size)));
-    const x=new XMLHttpRequest();x.open('POST','https://speed.cloudflare.com/__up');x.timeout=15000;
-    let t0=null,l0=0,tl=0,ll=0;
-    x.upload.onprogress=e=>{
-      const now=performance.now();
-      if(t0===null){t0=now;l0=e.loaded;return}
-      tl=now;ll=e.loaded;const el=now-t0;
-      if(el>400)$('ul').textContent=((ll-l0)*8/(el/1000)/1e6).toFixed(1);
-      if(el>8000)x.abort();
+    const loaded=[0,0,0];let t1=null,warmAt=null,warmBytes=0,finished=0;
+    const totalLoaded=()=>loaded[0]+loaded[1]+loaded[2];
+    const finish=()=>{
+      if(++finished<3)return;
+      const end=performance.now(),tot=totalLoaded();
+      if(t1===null||tot===0)return res(null);
+      if(warmAt!==null&&end-warmAt>500&&tot>warmBytes)
+        return res((tot-warmBytes)*8/((end-warmAt)/1000)/1e6);
+      res(tot*8/((end-t1)/1000)/1e6);
     };
-    x.onloadend=()=>{res(t0!==null&&tl>t0&&ll>l0?(ll-l0)*8/((tl-t0)/1000)/1e6:null)};
-    x.send(buf);
+    for(let i=0;i<3;i++){
+      const x=new XMLHttpRequest();x.open('POST','https://speed.cloudflare.com/__up');x.timeout=SPD_MS+7000;
+      x.upload.onprogress=e=>{
+        loaded[i]=e.loaded;
+        const now=performance.now();
+        if(t1===null)t1=now;
+        const el=now-t1,tot=totalLoaded();
+        if(warmAt===null&&el>=SPD_WARM){warmAt=now;warmBytes=tot}
+        if(warmAt!==null&&now-warmAt>400)$('ul').textContent=((tot-warmBytes)*8/((now-warmAt)/1000)/1e6).toFixed(1);
+        if(el>=SPD_MS)x.abort();
+      };
+      x.onloadend=finish;
+      x.send(buf);
+    }
   });
 }
 $('spd').onclick=async()=>{
