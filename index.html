@@ -185,6 +185,13 @@ button.nb.on,button.nb.on:active{background:none;border:0;box-shadow:none;color:
   <div class="log" id="log"><div>No dropouts recorded.</div></div>
 </div>
 
+<div class="panel">
+  <h2>DNS &amp; IPv6</h2>
+  <div class="meta" style="margin-bottom:8px">Times three public DNS resolvers (uncached lookups, median of 3) and checks whether your connection has working IPv6.</div>
+  <button id="dnsbtn">Run DNS &amp; IPv6 checks</button>
+  <div id="dnsout"><div class="meta">Not run yet.</div></div>
+</div>
+
 <details class="panel">
   <summary>Real fixes for weak signal</summary>
   <ul>
@@ -635,6 +642,64 @@ function updateAdvisor(){
   el.innerHTML=tips.slice(0,3).map(([lv,t])=>`<div class="tip"><i style="background:${VC[lv===0?0:lv]};box-shadow:0 0 8px ${VC[lv]}"></i><span>${t}</span></div>`).join('');
 }
 updateAdvisor();
+
+/* DNS & IPv6 checks */
+const DNS_SERVERS=[
+  ['Cloudflare','https://cloudflare-dns.com/dns-query','one.one.one.one'],
+  ['Google','https://dns.google/resolve','dns.google'],
+  ['AdGuard','https://dns.adguard-dns.com/resolve','dns.adguard-dns.com']
+];
+async function dnsTime(url){
+  const times=[];
+  for(let i=0;i<3;i++){
+    // random label = uncached lookup, so we time the resolver, not its cache
+    const name='sn'+Math.random().toString(36).slice(2,10)+'.example.com';
+    const t=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),5000);
+    try{
+      const r=await fetch(url+'?name='+name+'&type=A',{headers:{accept:'application/dns-json'},cache:'no-store',signal:c.signal});
+      await r.json();times.push(performance.now()-t);
+    }catch(e){/* unreachable resolver */}
+    clearTimeout(to);
+  }
+  if(!times.length)return null;
+  times.sort((a,b)=>a-b);
+  return Math.round(times[Math.floor(times.length/2)]);
+}
+async function fetchIp(url){
+  const t=performance.now(),c=new AbortController(),to=setTimeout(()=>c.abort(),6000);
+  try{
+    const r=await fetch(url,{cache:'no-store',signal:c.signal});
+    const j=await r.json();
+    return{ip:j.ip,ms:Math.round(performance.now()-t)};
+  }catch(e){return null}finally{clearTimeout(to)}
+}
+let dnsRunning=false;
+$('dnsbtn').onclick=async()=>{
+  if(dnsRunning)return;dnsRunning=true;
+  const out=$('dnsout'),btn=$('dnsbtn');
+  btn.textContent='Checking…';out.innerHTML='<div class="meta">Timing resolvers and checking IPv6…</div>';
+  try{
+    const[results,v4,v6]=await Promise.all([
+      Promise.all(DNS_SERVERS.map(async([name,url,host])=>({name,host,ms:await dnsTime(url)}))),
+      fetchIp('https://api.ipify.org?format=json'),
+      fetchIp('https://api6.ipify.org?format=json')
+    ]);
+    const ok=results.filter(r=>r.ms!==null).sort((a,b)=>a.ms-b.ms);
+    let h='';
+    results.forEach(r=>{
+      const best=ok.length&&r===ok[0];
+      h+=`<div class="spot"><span>${best?'◆ ':'◇ '}${r.name} DNS</span><span style="color:${r.ms===null?'var(--bad)':best?'var(--ok)':'var(--tx)'}">${r.ms===null?'unreachable':r.ms+' ms'}</span><span class="meta">Private DNS hostname: ${r.host}</span></div>`;
+    });
+    if(ok.length)h+=`<div class="meta" style="margin:8px 0">Fastest here: <b class="h">${ok[0].name}</b>. On Android you can set it under Settings → Network → Private DNS → hostname <b class="h">${ok[0].host}</b>. Note this times the resolver over HTTPS; your phone's current DNS may differ.</div>`;
+    h+=`<div class="spot"><span>◇ Public IPv4</span><span>${v4?v4.ip:'not available'}</span>${v4?`<span class="meta">answered in ${v4.ms} ms</span>`:''}</div>`;
+    h+=`<div class="spot"><span>${v6?'◆':'◇'} Public IPv6</span><span style="color:${v6?'var(--ok)':'var(--wa)'}">${v6?v6.ip:'not available'}</span><span class="meta">${v6?'IPv6 is working on this connection · answered in '+v6.ms+' ms':'No IPv6 on this connection — normal on many mobile and home networks; nothing to fix unless a service requires it.'}</span></div>`;
+    out.innerHTML=h;
+  }catch(e){
+    out.innerHTML='<div class="meta">Checks failed. Link may be too weak or blocked.</div>';
+  }finally{
+    dnsRunning=false;btn.textContent='Run DNS & IPv6 checks';
+  }
+};
 
 /* tabs and header chip */
 function showTab(id){
