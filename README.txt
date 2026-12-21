@@ -29,9 +29,11 @@ B) INSTALL ON YOUR PHONE
 C) USING IT
   - It must be online for the ping and speed tests. The app shell itself
     opens offline.
-  - The speed test uses about 5 MB of data per run.
-  - Speed tests use Cloudflare's public test servers. Upload speed is an
-    estimate from a 1 MB test.
+  - The speed test runs about 8 s per direction with parallel streams.
+    On fast links it can use up to about 40 MB down and 15 MB up;
+    much less on slow links.
+  - Speed tests use Cloudflare's public test servers. The first second
+    (connection ramp-up) is excluded from the result.
 
 D) UPDATING LATER
   Upload the new index.html over the old one on GitHub. If the phone shows
